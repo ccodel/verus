@@ -519,9 +519,15 @@ fn lvisit_func_sst<'lctx>(lctx: &mut LeanCtx<'lctx>, sst: &'lctx FunctionSst) {
                 }
             }
             Mode::Proof | Mode::Exec => {
+                // The contract belongs to the declaration: a function without a
+                // body to check (an external function with a specification)
+                // has one too, and its callers depend on what it mentions.
+                lvisit_pars(lctx, &sst.pars);
+                lvisit_par(lctx, &sst.ret);
+                lvisit_exps(lctx, &sst.decl.reqs);
+                lvisit_exps(lctx, &sst.decl.enss.0);
+                lvisit_exps(lctx, &sst.decl.enss.1);
                 if let Some(proof) = &sst.exec_proof_check {
-                    lvisit_pars(lctx, &sst.pars);
-                    lvisit_par(lctx, &sst.ret);
                     lvisit_exps(lctx, &proof.reqs);
                     lvisit_exps(lctx, &proof.post_condition.ens_exps);
                     lvisit_stm(lctx, &proof.body);
