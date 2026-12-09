@@ -2911,6 +2911,11 @@ pub(crate) fn expr_to_stm_opt(
             let (stms, block_ret) = expr_to_stm_opt(ctx, state, &block)?;
             
             match block_ret {
+                // A `match` used as a statement has no value. Keep it that way:
+                // a `by` block that ends in one must still end in unit.
+                Maybe::Some(Value::ImplicitUnit(span)) => {
+                    Ok((stms, Maybe::Some(Value::ImplicitUnit(span))))
+                }
                 Maybe::Some(block_val) => {
                     let simplified_body = block_val.to_exp();
                     // Check if we should create a MatchBlock wrapper
