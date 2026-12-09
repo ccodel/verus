@@ -519,9 +519,15 @@ fn lvisit_func_sst<'lctx>(lctx: &mut LeanCtx<'lctx>, sst: &'lctx FunctionSst) {
                 }
             }
             Mode::Proof | Mode::Exec => {
+                // The contract belongs to the declaration: a function without a
+                // body to check (an external function with a specification)
+                // has one too, and its callers depend on what it mentions.
+                lvisit_pars(lctx, &sst.pars);
+                lvisit_par(lctx, &sst.ret);
+                lvisit_exps(lctx, &sst.decl.reqs);
+                lvisit_exps(lctx, &sst.decl.enss.0);
+                lvisit_exps(lctx, &sst.decl.enss.1);
                 if let Some(proof) = &sst.exec_proof_check {
-                    lvisit_pars(lctx, &sst.pars);
-                    lvisit_par(lctx, &sst.ret);
                     lvisit_exps(lctx, &proof.reqs);
                     lvisit_exps(lctx, &proof.post_condition.ens_exps);
                     lvisit_stm(lctx, &proof.body);
@@ -679,15 +685,24 @@ fn compute_all_dt_deps(lctx: &LeanCtx, graph: &mut Graph<Dt>) {
 ///
 /// This is the entrypoint for Lean serialization.
 pub fn serialize_crate_for_lean(ctx: &Ctx, krate: &KrateSst) {
-    serialize_crate_for_lean_with_mode(ctx, krate, SerializeMode::ByLeanOnly);
+    serialize_crate_for_lean_with_mode(ctx, krate, SerializeMode::ByLeanOnly, None);
 }
 
 /// Serialize all functions/datatypes in the crate, regardless of `by (lean)`.
-pub fn serialize_crate_for_lean_all(ctx: &Ctx, krate: &KrateSst) {
-    serialize_crate_for_lean_with_mode(ctx, krate, SerializeMode::WholeCrate);
+///
+/// `own_fun` is the function of a bucket that holds one function alone
+/// (`#[verifier::spinoff_prover]`).  Such a bucket is written to a file of
+/// its own, so that it does not replace the file of its module.
+pub fn serialize_crate_for_lean_all(ctx: &Ctx, krate: &KrateSst, own_fun: Option<&Fun>) {
+    serialize_crate_for_lean_with_mode(ctx, krate, SerializeMode::WholeCrate, own_fun);
 }
 
-fn serialize_crate_for_lean_with_mode(ctx: &Ctx, krate: &KrateSst, mode: SerializeMode) {
+fn serialize_crate_for_lean_with_mode(
+    ctx: &Ctx,
+    krate: &KrateSst,
+    mode: SerializeMode,
+    own_fun: Option<&Fun>,
+) {
     let mut lctx = LeanCtx {
         ctx,
         current_fun: None,
@@ -817,7 +832,17 @@ fn serialize_crate_for_lean_with_mode(ctx: &Ctx, krate: &KrateSst, mode: Seriali
     this_thread_stop_skipping_nonlean_fields();
 
     let module_name = ctx.module_path().to_str();
-    let path = std::env::current_dir().unwrap().join(format!("{}.json", module_name));
+    let file_name = match own_fun {
+        None => format!("{}.json", module_name),
+        Some(fun) => {
+            // The part of the function's path below its module, e.g. `impl8_from_bytes_wide`
+            let below = fun.path.segments.iter().skip(ctx.module_path().segments.len());
+            let name = below.map(|x| x.to_string()).collect::<Vec<String>>().join("_");
+            let name: String = name.chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
+            format!("{}.{}.json", module_name, name)
+        }
+    };
+    let path = std::env::current_dir().unwrap().join(file_name);
 
     let mut file = std::fs::OpenOptions::new()
         .create(true)

@@ -2020,7 +2020,7 @@ impl Verifier {
         // When --export-lean-all is set, serialize before verification so errors don't block output.
         #[cfg(feature = "lean")]
         if self.args.export_lean_all {
-            serialize_crate_for_lean_all(&ctx, &krate_sst);
+            serialize_crate_for_lean_all(&ctx, &krate_sst, bucket_id.function());
         }
 
         let VerifyBucketOut { time_smt_init, time_smt_run, rlimit_count } =
